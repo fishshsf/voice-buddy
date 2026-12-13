@@ -18,3 +18,7 @@ release/
 *.local.json
 Thumbs.db
 models/
+!.env.example
+pytest-of-*/
+*.sqlite3*
+*.db

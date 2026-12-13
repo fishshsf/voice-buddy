@@ -9,7 +9,7 @@ from contextlib import contextmanager
 from ctypes.wintypes import DWORD, HANDLE, WCHAR
 from dataclasses import dataclass
 
-from .config import LOG
+from ..config import LOG
 from .windows import tether
 
 api = c.WinDLL("wlanapi")
@@ -101,7 +101,7 @@ class Network:
     visible: bool = True
 
 
-def scan():
+def scan() -> list[Network]:
     found = {}
     with session() as handle:
         for card in items(api.WlanEnumInterfaces, Interface, handle):
@@ -132,7 +132,7 @@ def scan():
     return sorted(found.values(), key=lambda n: (not bool(n.profile), -n.strength))
 
 
-def connect(network):
+def connect(network: Network) -> bool:
     if network.active:
         return True
     if not network.profile:
@@ -165,7 +165,7 @@ LOCAL = "本机移动热点"
 KEYWORD = r"(?:热[点典]|wi[\s-]*fi|无线网(?:络)?)"
 
 
-def intent(text):
+def intent(text: str) -> bool:
     return bool(
         re.search(KEYWORD, text, re.I)
         and re.search(
@@ -181,7 +181,7 @@ def normalize(text):
     return re.sub(r"[\s\-_.，。！？、!？?「」“”]", "", text).casefold()
 
 
-def resolve(text, choices):
+def resolve(text: str, choices: list[str]) -> str | None:
     direct = [s for s in choices if s == text]
     if direct:
         return direct[0]

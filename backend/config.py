@@ -1,75 +1,70 @@
+"""从开发目录或用户目录的 .env 读取配置，统一执行类型与边界校验。"""
+
 import logging
 import os
-import sqlite3
 import sys
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
+from typing import Literal
 
-import win32crypt
+from dotenv import dotenv_values
+from pydantic import BaseModel, ConfigDict, Field, SecretStr
 
+FROZEN = bool(getattr(sys, "frozen", False))
 ROOT = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parents[1]))
-MODELS = (
-    Path(sys.executable).parent.parent / "models"
-    if getattr(sys, "frozen", False)
-    else ROOT / "models"
-)
+MODELS = Path(sys.executable).parent.parent / "models" if FROZEN else ROOT / "models"
 HOME = Path(os.environ.get("LOCALAPPDATA", Path.home())) / "XiaoPeng"
+ENV_FILE = (HOME if FROZEN else ROOT) / ".env"
+TEMPLATE = ROOT / ".env.example"
 LOG = logging.getLogger("xiaopeng")
-DEFAULTS = {"listen": False, "speak": True, "screenshots": False, "wake": "小鹏小鹏"}
 
 
-def setup_log(home=HOME):
+class Settings(BaseModel):
+    """每个字段对应 .env 中的同名大写选项。"""
+
+    model_config = ConfigDict(frozen=True, extra="ignore", hide_input_in_errors=True)
+    deepseek_base_url: str = Field(pattern=r"^https://[^\s?#@]+$")
+    deepseek_model: str = Field(min_length=1, max_length=128)
+    deepseek_api_key: SecretStr
+    model_timeout_seconds: float = Field(ge=1, le=300)
+    model_max_tokens: int = Field(ge=128, le=32000)
+    voice_listen: bool
+    voice_wake_word: str = Field(pattern=r"^[\u4e00-\u9fffA-Za-z0-9]{2,12}$")
+    voice_speak: bool
+    voice_silence_seconds: float = Field(ge=0.25, le=3)
+    voice_max_seconds: float = Field(ge=3, le=30)
+    voice_threads: int = Field(ge=1, le=8)
+    wake_timeout_seconds: int = Field(ge=3, le=60)
+    followup_seconds: int = Field(ge=5, le=180)
+    allow_screenshots: bool
+    max_agent_steps: int = Field(ge=1, le=100)
+    tool_timeout_seconds: float = Field(ge=2, le=120)
+    question_timeout_seconds: int = Field(ge=10, le=600)
+    log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"]
+    log_max_bytes: int = Field(ge=1024)
+    log_backups: int = Field(ge=1, le=50)
+
+    @classmethod
+    def load(cls, path: Path = ENV_FILE) -> "Settings":
+        raw = dotenv_values(TEMPLATE, interpolate=False)
+        if path.is_file():
+            raw.update(dotenv_values(path, interpolate=False))
+        return cls.model_validate({k.lower(): v for k, v in raw.items()})
+
+    @property
+    def endpoint(self) -> str:
+        return self.deepseek_base_url.rstrip("/") + "/v1/messages"
+
+
+def setup_log(config: Settings, home: Path = HOME) -> None:
     (home / "logs").mkdir(parents=True, exist_ok=True)
     handler = RotatingFileHandler(
-        home / "logs" / "assistant.log", maxBytes=1024 * 1024, backupCount=5, encoding="utf-8"
+        home / "logs" / "assistant.log",
+        maxBytes=config.log_max_bytes,
+        backupCount=config.log_backups,
+        encoding="utf-8",
     )
     handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(message)s"))
-    LOG.setLevel(logging.INFO)
+    LOG.setLevel(config.log_level)
     LOG.addHandler(handler)
     LOG.propagate = False
-
-
-class Store:
-    def __init__(self, directory=HOME):
-        directory.mkdir(parents=True, exist_ok=True)
-        self.secret = directory / "model.dpapi"
-        self.db = sqlite3.connect(directory / "assistant.sqlite3")
-        self.db.execute("CREATE TABLE IF NOT EXISTS settings (k TEXT PRIMARY KEY, v TEXT)")
-        self.db.commit()
-
-    def get(self, key, default=""):
-        row = self.db.execute("SELECT v FROM settings WHERE k=?", (key,)).fetchone()
-        return row[0] if row else default
-
-    def put(self, key, value):
-        with self.db:
-            self.db.execute("INSERT OR REPLACE INTO settings VALUES (?,?)", (key, str(value)))
-
-    def settings(self):
-        return {
-            k: self.get(k, v) if isinstance(v, str) else self.get(k, str(v)) == "True"
-            for k, v in DEFAULTS.items()
-        }
-
-    def save_key(self, value):
-        value = value.strip()
-        if not value:
-            self.secret.unlink(missing_ok=True)
-            return
-        if len(value) < 12 or not value.isascii() or any(c.isspace() for c in value):
-            raise ValueError("密钥格式不正确")
-        tmp = self.secret.with_suffix(".tmp")
-        tmp.write_bytes(
-            win32crypt.CryptProtectData(value.encode(), "XiaoPeng", None, None, None, 1)
-        )
-        tmp.replace(self.secret)
-
-    def key(self):
-        if self.secret.exists():
-            try:
-                return win32crypt.CryptUnprotectData(self.secret.read_bytes(), None, None, None, 1)[
-                    1
-                ].decode()
-            except Exception:
-                LOG.warning("key.decrypt_failed")
-        return os.environ.get("DEEPSEEK_API_KEY", "")

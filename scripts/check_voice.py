@@ -8,8 +8,9 @@ from pathlib import Path
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from backend.voice import Decoder, wake_command
-from backend.windows import synthesize
+from backend.audio.voice import Decoder, wake_command
+from backend.config import Settings
+from backend.integrations.windows import synthesize
 
 
 def sample(text):
@@ -27,7 +28,7 @@ def decode(dec, audio):
 
 
 if __name__ == "__main__":
-    d = Decoder()
+    d = Decoder(Settings.load())
     for original in (
         "小鹏小鹏帮我打开热点",
         "小鹏小鹏",

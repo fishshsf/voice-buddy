@@ -3,14 +3,15 @@ import secrets
 from collections import deque
 from time import monotonic
 
-from .agent import run_agent
+from .agent.mcp import TaskError
+from .agent.runtime import run_agent
+from .audio.voice import Voice, wake_command
 from .config import LOG
-from .driver import TaskError
-from .voice import Voice, wake_command
+from .storage import Store
 
 
 class Assistant:
-    def __init__(self, store):
+    def __init__(self, store: Store):
         self.store = store
         self.prefs = store.settings()
         self.configured = bool(store.key())
@@ -25,13 +26,13 @@ class Assistant:
         self.voice = Voice(
             lambda t: self.loop.call_soon_threadsafe(self.heard, t),
             lambda m: self.loop.call_soon_threadsafe(self.set_mic, m),
+            store.config,
         )
         self.update({})
 
-    def update(self, patch):
+    def update(self, patch: dict) -> None:
+        self.store.save_settings(patch)
         self.prefs.update(patch)
-        for k, v in patch.items():
-            self.store.put(k, v)
         self.voice.tts = self.prefs["speak"]
         self.voice.enable(self.prefs["listen"])
         if not self.prefs["listen"]:
@@ -43,11 +44,12 @@ class Assistant:
         if self.prefs["listen"]:
             self.mic = mic
 
-    def snapshot(self):
+    def snapshot(self) -> dict:
         return dict(
             **self.prefs,
             mic=self.mic,
             configured=self.configured,
+            model=self.store.config.deepseek_model,
             messages=list(self.messages),
             pending=self.question,
             step=self.step,
@@ -60,7 +62,7 @@ class Assistant:
     def add(self, role, text):
         self.messages.append(dict(id=secrets.token_hex(6), role=role, text=text))
 
-    def heard(self, text):
+    def heard(self, text: str) -> None:
         if not self.prefs["listen"] or self.voice.mute.is_set():
             return
         command = wake_command(text, self.prefs["wake"])
@@ -72,13 +74,13 @@ class Assistant:
             LOG.info("voice.wake")
         if not command:
             # 单独唤醒时静默点亮，不播放提示音盖住紧接着的命令。
-            self.listening_until = monotonic() + 12
+            self.listening_until = monotonic() + self.store.config.wake_timeout_seconds
             return
         if self.question and self.question["confirm"]:
             return
         self.submit(command, "voice")
 
-    def submit(self, text, source="keyboard", approval=None):
+    def submit(self, text: str, source: str = "keyboard", approval: str | None = None) -> bool:
         text = text.strip()
         if not text:
             return False
@@ -112,7 +114,7 @@ class Assistant:
     def progress(self, message):
         self.step = message
 
-    async def ask(self, text, options, confirm=False):
+    async def ask(self, text: str, options: list[str], confirm: bool = False) -> str:
         self.add("assistant", text)
         self.question = {"id": secrets.token_hex(12), "options": options, "confirm": confirm}
         self.follow = self.loop.create_future()
@@ -124,11 +126,13 @@ class Assistant:
             self.voice.speak(text)
             # 只在有明确问题的短时间内接收无唤醒词的回答，超时可重新唤醒或打字。
             self.listening_until = (
-                monotonic() + 30 + min(35, len(text) / 4 if self.voice.tts else 0)
+                monotonic()
+                + self.store.config.followup_seconds
+                + min(35, len(text) / 4 if self.voice.tts else 0)
             )
         LOG.info("task.wait confirmation=%s", confirm)
         try:
-            return await asyncio.wait_for(self.follow, 150)
+            return await asyncio.wait_for(self.follow, self.store.config.question_timeout_seconds)
         except TimeoutError as e:
             raise TaskError("等待回复超时，任务已停止。") from e
         finally:

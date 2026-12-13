@@ -5,13 +5,13 @@ import re
 import threading
 import time
 
-from .config import LOG, MODELS
+from ..config import LOG, MODELS, Settings
 
 PENG = r"[小晓筱笑肖消校]\s*[鹏朋彭澎蓬棚捧碰]"
 FILLERS = " \t\n，。？、,.!！?：:"
 
 
-def wake_command(text, wake):
+def wake_command(text: str, wake: str) -> str | None:
     # 只删除唤醒前缀，保留同一段里的完整命令和英文空格。
     if wake == "小鹏小鹏":
         pattern = PENG + r"[\s，,。!！]*" + PENG
@@ -22,20 +22,22 @@ def wake_command(text, wake):
 
 
 class Decoder:
-    def __init__(self, path=MODELS):
+    def __init__(self, config: Settings, path=MODELS):
         import sherpa_onnx as so
 
         for f in ("tokens.txt", "model.int8.onnx", "silero_vad.onnx"):
             if not (path / f).is_file():
                 raise FileNotFoundError(f)
         self.model = so.OfflineRecognizer.from_paraformer(
-            paraformer=str(path / "model.int8.onnx"), tokens=str(path / "tokens.txt"), num_threads=2
+            paraformer=str(path / "model.int8.onnx"),
+            tokens=str(path / "tokens.txt"),
+            num_threads=config.voice_threads,
         )
         cfg = so.VadModelConfig()
         cfg.silero_vad.model = str(path / "silero_vad.onnx")
-        cfg.silero_vad.min_silence_duration = 0.65
+        cfg.silero_vad.min_silence_duration = config.voice_silence_seconds
         cfg.silero_vad.min_speech_duration = 0.18
-        cfg.silero_vad.max_speech_duration = 20.0
+        cfg.silero_vad.max_speech_duration = config.voice_max_seconds
         cfg.sample_rate = 16000
         self.vad = so.VoiceActivityDetector(cfg, buffer_size_in_seconds=45)
 
@@ -58,7 +60,8 @@ class Decoder:
 
 
 class Voice:
-    def __init__(self, callback, status):
+    def __init__(self, callback, status, config: Settings):
+        self.config = config
         self.callback = callback
         self.status = status
         self.mute = threading.Event()
@@ -83,7 +86,7 @@ class Voice:
             import numpy as np
             import sounddevice as sd
 
-            decoder = Decoder()
+            decoder = Decoder(self.config)
         except Exception as exc:
             LOG.error("voice.model_failed %s", type(exc).__name__)
             self.status("model_error")
@@ -148,7 +151,7 @@ class Voice:
         def worker():
             import winsound
 
-            from .windows import synthesize
+            from ..integrations.windows import synthesize
 
             with self.speech_lock:
                 self.mute.set()

@@ -1,0 +1,74 @@
+{
+  "name": "xiaopeng-assistant",
+  "productName": "小鹏",
+  "version": "1.0.0",
+  "private": true,
+  "description": "小鹏 Windows 桌面助手",
+  "author": "Buddy",
+  "main": "desktop/main.cjs",
+  "scripts": {
+    "ui": "tsc --noEmit && vite build --base ./ --outDir build/ui",
+    "start": "npm run ui && electron .",
+    "backend": "uv run --project .. --frozen python ../scripts/build.py",
+    "package": "npm run ui && npm run backend && electron-builder --win --x64 --publish never"
+  },
+  "devDependencies": {
+    "@types/react": "^19.2.0",
+    "@types/react-dom": "^19.2.0",
+    "electron": "45.7.0",
+    "electron-builder": "26.18.0",
+    "lucide-react": "^1.0.0",
+    "prettier": "^3.10.2",
+    "react": "^19.2.0",
+    "react-dom": "^19.2.0",
+    "typescript": "^6.0.0",
+    "vite": "^8.0.0"
+  },
+  "build": {
+    "appId": "local.buddy.xiaopeng",
+    "directories": {
+      "output": "../release",
+      "buildResources": "../assets"
+    },
+    "files": [
+      "build/ui/**/*",
+      "desktop/*",
+      {
+        "from": "../assets",
+        "to": "assets",
+        "filter": [
+          "icon.ico"
+        ]
+      }
+    ],
+    "extraResources": [
+      {
+        "from": "../build/backend/",
+        "to": "backend"
+      },
+      {
+        "from": "../models",
+        "to": "models",
+        "filter": [
+          "*.onnx",
+          "tokens.txt"
+        ]
+      },
+      {
+        "from": "../NOTICE.md",
+        "to": "NOTICE.md"
+      }
+    ],
+    "win": {
+      "target": "nsis",
+      "icon": "../assets/icon.ico",
+      "executableName": "XiaoPeng"
+    },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "artifactName": "XiaoPeng-Setup-${version}.exe",
+      "deleteAppDataOnUninstall": false
+    }
+  }
+}

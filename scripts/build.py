@@ -101,6 +101,8 @@ if __name__ == "__main__":
                 "PIL",
                 "--add-data",
                 f"{BASE / 'skills'};skills",
+                "--add-data",
+                f"{BASE / '.env.example'};.",
                 "--paths",
                 str(BASE),
                 str(BASE / "main.py"),
@@ -113,7 +115,9 @@ if __name__ == "__main__":
         for file in Path("assets").glob("*-LICENSE.txt"):
             shutil.copy(file, notices)
         for package in ["react", "react-dom", "lucide-react", "scheduler"]:
-            shutil.copy(Path("node_modules", package, "LICENSE"), notices / (package + ".txt"))
+            shutil.copy(
+                Path("frontend/node_modules", package, "LICENSE"), notices / (package + ".txt")
+            )
         for folder in Path(sys.prefix, "Lib/site-packages").glob("*.dist-info"):
             for file in folder.rglob("LICENSE*"):
                 if file.is_file():

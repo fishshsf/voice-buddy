@@ -4,12 +4,12 @@ import ssl
 
 import httpx
 
-from .config import LOG, ROOT
-from .driver import Desktop, TaskError
-from .wifi import intent, network_task
+from ..config import LOG, ROOT, Settings
+from ..integrations.wifi import intent, network_task
+from ..storage import Store
+from .desktop import Desktop
+from .mcp import TaskError
 
-ENDPOINT = "https://api.deepseek.com/anthropic/v1/messages"
-MODEL = "deepseek-flash"
 SKILL = (ROOT / "skills/computer-use/SKILL.md").read_text(encoding="utf-8")
 ACTIONS = {
     "open_app": "启动应用",
@@ -81,14 +81,16 @@ TOOLS = [
 ]
 
 
-async def message(client, key, history):
+async def message(
+    client: httpx.AsyncClient, key: str, history: list, config: Settings
+) -> list[dict]:
     try:
         res = await client.post(
-            ENDPOINT,
+            config.endpoint,
             headers={"x-api-key": key, "anthropic-version": "2023-06-01"},
             json={
-                "model": MODEL,
-                "max_tokens": 850,
+                "model": config.deepseek_model,
+                "max_tokens": config.model_max_tokens,
                 "system": SKILL,
                 "messages": history,
                 "tools": TOOLS,
@@ -109,25 +111,28 @@ async def message(client, key, history):
     return res.json()["content"]
 
 
-async def run_agent(text, store, ask, progress):
+async def run_agent(text: str, store: Store, ask, progress) -> str:
+    config = store.config
     if intent(text):
         return await network_task(text, store, ask, progress)
     key = store.key()
     if not key:
         raise TaskError("请在设置中填写 DeepSeek API 密钥，再使用桌面任务。")
-    desktop = Desktop(text, ask, store.settings()["screenshots"])
+    desktop = Desktop(text, ask, config)
     history = [{"role": "user", "content": text}]
     try:
         async with httpx.AsyncClient(
-            timeout=httpx.Timeout(32, connect=9),
+            timeout=httpx.Timeout(
+                config.model_timeout_seconds, connect=min(9, config.model_timeout_seconds)
+            ),
             trust_env=False,
             transport=httpx.AsyncHTTPTransport(
                 verify=ssl.create_default_context(), retries=1, trust_env=False
             ),
         ) as client:
-            for step in range(24):
+            for step in range(config.max_agent_steps):
                 progress("正在理解指令" if step == 0 else "正在核对结果")
-                blocks = await message(client, key, history)
+                blocks = await message(client, key, history, config)
                 history.append({"role": "assistant", "content": blocks})
                 calls = [b for b in blocks if b["type"] == "tool_use"]
                 if not calls:

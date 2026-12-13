@@ -7,12 +7,14 @@ from time import monotonic
 import httpx
 import pytest
 
-from backend import agent, assistant, wifi
+from backend import assistant
+from backend.agent import runtime as agent
+from backend.agent.desktop import dangerous
+from backend.api import create_app
 from backend.assistant import Assistant
-from backend.config import Store
-from backend.driver import dangerous
-from backend.voice import wake_command
-from main import create_app
+from backend.audio.voice import wake_command
+from backend.integrations import wifi
+from backend.storage import Store
 
 
 @pytest.mark.parametrize(
@@ -78,7 +80,7 @@ def test_hotspot_conversation(tmp_path, monkeypatch):
         bot.heard("打开热点 a")
         await bot.job
         assert seen == ["热点A"]
-        s.db.close()
+        s.close()
         # 再次启动后仍使用成功连接过且当前可见的热点。
         s = Store(tmp_path)
         bot = Assistant(s)
@@ -101,7 +103,7 @@ def test_hotspot_conversation(tmp_path, monkeypatch):
         bot.cancel()
         await bot.job
         assert not bot.job and not bot.question and not bot.voice.busy
-        s.db.close()
+        s.close()
 
     asyncio.run(test())
 
@@ -125,7 +127,7 @@ def test_confirm(tmp_path, monkeypatch):
         assert bot.submit("确认执行", approval=bot.question["id"])
         await bot.job
         assert bot.messages[-1]["text"] == "成功"
-        bot.store.db.close()
+        bot.store.close()
 
     asyncio.run(test())
 
@@ -151,14 +153,14 @@ def test_dpapi(tmp_path):
     s = Store(tmp_path)
     key = "unit-test-" + "0" * 24
     s.save_key(key)
-    assert s.key() == key and key.encode() not in s.secret.read_bytes()
-    s.db.close()
+    assert s.key() == key and key.encode() not in s.env_file.read_bytes()
+    s.close()
 
 
 def test_model_loop(tmp_path, monkeypatch):
     calls = []
 
-    async def message(client, key, history):
+    async def message(client, key, history, config):
         calls.append(json.loads(json.dumps(history)))
         if len(calls) == 1:
             return [
@@ -184,7 +186,7 @@ def test_model_loop(tmp_path, monkeypatch):
         "tool_use_id": "one",
         "content": "计算器",
     }
-    s.db.close()
+    s.close()
 
 
 def test_privacy_and_actions():
@@ -194,3 +196,26 @@ def test_privacy_and_actions():
     assert dangerous("press_key", {"key": "ctrl+return"}, "微信发消息")
     assert dangerous("click", {}, "打开应用", "发送")
     assert not dangerous("click", {}, "播放一首歌", "播放")
+
+
+def test_config_roundtrip(tmp_path):
+    store = Store(tmp_path)
+    store.save_settings({"wake": "小助小助", "listen": False})
+    store.change({"deepseek_model": "custom-model", "voice_threads": 3})
+    store.close()
+    reopened = Store(tmp_path)
+    assert reopened.config.voice_wake_word == "小助小助"
+    assert reopened.config.voice_threads == 3
+    assert reopened.config.deepseek_model == "custom-model"
+    assert reopened.config.endpoint == "https://api.deepseek.com/anthropic/v1/messages"
+    assert not reopened.get("wake")
+    reopened.close()
+
+
+def test_config_rejects_invalid_patch(tmp_path):
+    store = Store(tmp_path)
+    old = store.env_file.read_bytes()
+    with pytest.raises(ValueError):
+        store.change({"voice_threads": 0})
+    assert store.env_file.read_bytes() == old
+    store.close()
