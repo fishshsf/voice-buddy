@@ -3,6 +3,7 @@
 import asyncio
 import json
 from time import monotonic
+from unittest.mock import Mock
 
 import httpx
 import pytest
@@ -13,7 +14,7 @@ from backend.agent.desktop import dangerous
 from backend.api import create_app
 from backend.assistant import Assistant
 from backend.audio.voice import wake_command
-from backend.integrations import wifi
+from backend.integrations import wifi, windows
 from backend.storage import Store
 
 
@@ -50,6 +51,62 @@ def test_custom():
 )
 def test_resolve(reply, answer):
     assert wifi.resolve(reply, ["热点A", "热点B", wifi.LOCAL]) == answer
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "把电脑关了",
+        "关电脑",
+        "关机",
+        "请帮我关闭电脑。",
+        "把电脑关掉吧",
+        "锁屏",
+        "锁定电脑",
+        "电脑锁一下",
+    ],
+)
+def test_lock_command(text):
+    assert agent.is_lock_command(text)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "不要关电脑",
+        "怎么关电脑",
+        "关机？",
+        "给小明发消息说关电脑",
+        "关闭电脑上的微信",
+        "十分钟后关机",
+    ],
+)
+def test_ignore_lock_mentions(text):
+    assert not agent.is_lock_command(text)
+
+
+def test_local_lock(tmp_path, monkeypatch):
+    monkeypatch.setattr(assistant.Voice, "enable", lambda *args: None)
+    lock = Mock(side_effect=[1, 0])
+    monkeypatch.setattr(windows.ctypes.windll.user32, "LockWorkStation", lock)
+
+    async def test():
+        store = Store(tmp_path)
+        bot = Assistant(store)
+        bot.update({"listen": True, "speak": False})
+        bot.heard("小鹏小鹏，帮我把电脑关了")
+        await bot.job
+        lock.assert_called_once_with()
+        assert bot.messages[-1]["role"] == "assistant"
+        assert "锁屏" in bot.messages[-1]["text"]
+        assert bot.submit("关电脑")
+        await bot.job
+        assert lock.call_count == 2
+        assert bot.messages[-1]["role"] == "error"
+        assert "锁屏请求失败" in bot.messages[-1]["text"]
+        store.close()
+
+    asyncio.run(test())
 
 
 def test_hotspot_conversation(tmp_path, monkeypatch):

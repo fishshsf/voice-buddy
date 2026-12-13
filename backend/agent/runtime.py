@@ -1,11 +1,13 @@
 """DeepSeek Anthropic 消息协议及单步工具调用循环。"""
 
+import re
 import ssl
 
 import httpx
 
 from ..config import LOG, ROOT, Settings
 from ..integrations.wifi import intent, network_task
+from ..integrations.windows import lock_workstation
 from ..storage import Store
 from .desktop import Desktop
 from .mcp import TaskError
@@ -111,7 +113,27 @@ async def message(
     return res.json()["content"]
 
 
+def is_lock_command(text: str) -> bool:
+    # 只匹配整句，避免把否定、咨询或待发送的消息当作本机指令。
+    command = re.sub(r"\s+", "", text).rstrip("。.!！")
+    return bool(
+        re.fullmatch(
+            r"(?:请|麻烦)?(?:帮我|给我)?"
+            r"(?:关机|锁屏|(?:关掉?|关闭|锁定|锁住?)(?:一下)?(?:我的)?电脑"
+            r"|(?:把|将)?(?:我的)?电脑(?:关掉?|关闭|关机|锁上|锁定|锁住?)"
+            r"|锁定屏幕|把屏幕锁上)"
+            r"(?:一下|了)?[吧啊呀]?",
+            command,
+        )
+    )
+
+
 async def run_agent(text: str, store: Store, ask, progress) -> str:
+    if is_lock_command(text):
+        progress("正在锁屏")
+        if not lock_workstation():
+            raise TaskError("锁屏请求失败，请按 Win + L 手动锁屏。")
+        return "已请求锁屏，电脑会继续运行。"
     config = store.config
     if intent(text):
         return await network_task(text, store, ask, progress)

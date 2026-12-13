@@ -1,5 +1,6 @@
 """固定的 Windows 系统操作。用户文本从标准输入传入，不拼进命令。"""
 
+import ctypes
 import os
 import subprocess
 from pathlib import Path
@@ -22,6 +23,11 @@ function Wait-WinRT($op, $type) {
     $job.Result
 }
 """
+
+
+def lock_workstation() -> bool:
+    """请求锁定当前会话。Windows 异步锁屏，返回值只表示请求是否已发起。"""
+    return bool(ctypes.windll.user32.LockWorkStation())
 
 
 def run(script, data="", timeout=25):
