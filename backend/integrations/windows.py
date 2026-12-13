@@ -43,7 +43,7 @@ def synthesize(text):
         + WINRT
         + """
 $s=[Windows.Media.SpeechSynthesis.SpeechSynthesizer,Windows.Media.SpeechSynthesis,ContentType=WindowsRuntime]::new()
-$voice=[Windows.Media.SpeechSynthesis.SpeechSynthesizer]::AllVoices | Where-Object { $_.Language -eq 'zh-CN' } | Select-Object -First 1
+$voice=[Windows.Media.SpeechSynthesis.SpeechSynthesizer]::AllVoices | Where-Object { $_.Language -eq 'zh-CN' -and $_.Gender.ToString() -eq 'Female' } | Select-Object -First 1
 if($voice){$s.Voice=$voice}
 $type=[Windows.Media.SpeechSynthesis.SpeechSynthesisStream,Windows.Media.SpeechSynthesis,ContentType=WindowsRuntime]
 $r=Wait-WinRT ($s.SynthesizeTextToStreamAsync($phrase)) $type

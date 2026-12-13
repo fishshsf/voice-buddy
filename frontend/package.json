@@ -1,7 +1,7 @@
 {
   "name": "xiaopeng-assistant",
   "productName": "小鹏",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "private": true,
   "description": "小鹏 Windows 桌面助手",
   "author": "Buddy",
@@ -51,7 +51,8 @@
         "to": "models",
         "filter": [
           "*.onnx",
-          "tokens.txt"
+          "tokens.txt",
+          "kokoro-int8-multi-lang-v1_1/**/*"
         ]
       },
       {
@@ -67,6 +68,8 @@
     "nsis": {
       "oneClick": true,
       "perMachine": false,
+      "createDesktopShortcut": true,
+      "shortcutName": "小鹏",
       "artifactName": "XiaoPeng-Setup-${version}.exe",
       "deleteAppDataOnUninstall": false
     }

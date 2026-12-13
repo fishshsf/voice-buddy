@@ -5,6 +5,7 @@ import os
 import shutil
 import subprocess
 import sys
+import tarfile
 import time
 from pathlib import Path
 
@@ -14,14 +15,20 @@ from PIL import Image, ImageDraw
 BASE = Path(__file__).resolve().parents[1]
 REPO = "https://huggingface.co/csukuangfj/sherpa-onnx-paraformer-zh-small-2024-03-09/resolve/63ddc3cd0f2810b68289a7b3876e62ef5d53d6df/"
 VAD = "https://raw.githubusercontent.com/snakers4/silero-vad/master/src/silero_vad/data/"
+KOKORO = "kokoro-int8-multi-lang-v1_1"
+ARCHIVE = KOKORO + ".tar.bz2"
 FILES = {
+    ARCHIVE: (
+        "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/",
+        "259c9c8bc906d6078e4e0570421885dabb68b539c2f970fcbb890a58eeaf3e9c",
+    ),
     "model.int8.onnx": (REPO, "3ef6c19369b912f7caf3cef8e545c5ccd1a33d9d7ec792a46668dc41c4b229ec"),
     "tokens.txt": (REPO, "4b2d964e18b9cf139b473003b6698fb2ed9a2a5ec55b93daa677b28f578897aa"),
     "silero_vad.onnx": (VAD, "f6f4407b41e05e277e7f5cfd9b9ae957b1dfe763c6076a934734c0b448e09b31"),
 }
 
 
-def models():
+def models() -> None:
     Path("models").mkdir(exist_ok=True)
     for name, (url, digest) in FILES.items():
         dest = Path("models", name)
@@ -39,6 +46,24 @@ def models():
                 if i == 4:
                     raise
                 time.sleep(2)
+    # 只解压推理所需的中英词典、数字规则和模型，保留上游许可证。
+    with tarfile.open(Path("models", ARCHIVE), "r:bz2") as archive:
+        for member in archive:
+            if member.isfile() and member.name in {
+                f"{KOKORO}/{name}"
+                for name in (
+                    "LICENSE",
+                    "tokens.txt",
+                    "model.int8.onnx",
+                    "voices.bin",
+                    "lexicon-zh.txt",
+                    "lexicon-us-en.txt",
+                    "date-zh.fst",
+                    "number-zh.fst",
+                    "phone-zh.fst",
+                )
+            }:
+                archive.extract(member, "models", filter="data")
 
 
 def icon():

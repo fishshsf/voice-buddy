@@ -170,7 +170,9 @@ function App() {
     : !state
       ? '正在启动'
       : state.speaking
-        ? '正在播报'
+        ? live && !waiting?.confirm
+          ? '正在播报 · 可直接打断'
+          : '正在播报'
         : busy
           ? state.step
           : waiting?.confirm
@@ -279,7 +281,7 @@ function App() {
                   </button>
                 </div>
               </div>
-              {pref('speak', '语音播报', '使用 Windows 系统语音回答和追问')}
+              {pref('speak', '语音播报', '离线中文女声，开启监听后可直接插话')}
             </article>
             <h4>模型与隐私</h4>
             <article>
@@ -420,10 +422,10 @@ function App() {
                   {live ? <Mic size={14} /> : <MicOff size={14} />}
                   {status}
                 </button>
-                {state?.busy && (
+                {(state?.busy || state?.speaking) && (
                   <button onClick={() => invoke('cancel')}>
                     <Square size={11} />
-                    停止任务
+                    {state.busy ? '停止任务' : '停止播报'}
                   </button>
                 )}
               </div>

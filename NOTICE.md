@@ -6,3 +6,8 @@ https://github.com/trycua/cua/tree/main/libs/cua-driver
 https://github.com/snakers4/silero-vad
 https://github.com/k2-fsa/sherpa-onnx
 https://huggingface.co/csukuangfj/sherpa-onnx-paraformer-zh-small-2024-03-09
+
+中文女声使用 hexgrad 的 Kokoro-82M-v1.1-zh 及 sherpa-onnx 发布的量化版本，采用 Apache License 2.0。随包提供的模型目录保留 LICENSE，选取了中英文词典和中文数字、日期及电话读法规则。
+
+https://huggingface.co/hexgrad/Kokoro-82M-v1.1-zh
+https://github.com/k2-fsa/sherpa-onnx/releases/tag/tts-models

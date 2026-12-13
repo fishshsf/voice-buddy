@@ -34,6 +34,10 @@ class Settings(BaseModel):
     voice_silence_seconds: float = Field(ge=0.25, le=3)
     voice_max_seconds: float = Field(ge=3, le=30)
     voice_threads: int = Field(ge=1, le=8)
+    tts_speaker: int = Field(ge=3, le=57)
+    tts_speed: float = Field(ge=0.7, le=1.4)
+    tts_threads: int = Field(ge=1, le=8)
+    voice_min_speech_seconds: float = Field(ge=0.1, le=0.5)
     wake_timeout_seconds: int = Field(ge=3, le=60)
     followup_seconds: int = Field(ge=5, le=180)
     allow_screenshots: bool

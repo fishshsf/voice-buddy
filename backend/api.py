@@ -39,6 +39,7 @@ def create_app(token: str, store_factory=Store) -> FastAPI:
         LOG.info("app.ready")
         yield
         bot.voice.enable(False)
+        bot.voice.interrupt()
         if bot.job:
             bot.cancel()
             await asyncio.gather(bot.job, return_exceptions=True)
@@ -89,6 +90,7 @@ def create_app(token: str, store_factory=Store) -> FastAPI:
     @app.post("/clear")
     async def clear():
         if not app.state.bot.job:
+            app.state.bot.voice.interrupt()
             app.state.bot.messages.clear()
         return await state()
 
