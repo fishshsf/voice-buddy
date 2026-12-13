@@ -53,6 +53,24 @@ def test_echo_delay_and_overlap():
             assert np.mean((user - cleaned) ** 2) < 1e-5
 
 
+def test_echo_with_reflections_and_clock_drift():
+    # 用变调的谐波模拟有声段。回录叠加反射、底噪和 0.05% 的设备采样偏差。
+    t = np.arange(512 * 48) / 16000
+    phase = 2 * np.pi * (165 * t + 32 * t**2)
+    ref = (0.12 * sum(np.sin(k * phase) / k for k in range(1, 24))).astype("float32")
+    drifted = np.interp(t * 1.0005, t, ref)
+    mic = np.random.default_rng(30).normal(0, 0.0003, len(t) + 3200).astype("float32")
+    for lag, gain in ((2192, 0.65), (2237, -0.32), (2319, 0.38), (2545, -0.25), (2762, 0.18)):
+        mic[lag : lag + len(t)] += drifted * gain
+    echo = EchoFilter()
+    cleaned = []
+    for i in range(0, len(t), 512):
+        echo.record(ref[i : i + 512], 16000)
+        cleaned.append(echo.clean(mic[i : i + 512]))
+    # 留出回声到达和四帧对齐的时间，稳定后残余能量应小于原始回录的 1%。
+    assert np.linalg.norm(cleaned[8:]) < 0.1 * np.linalg.norm(mic[4096 : len(t)])
+
+
 def test_cancel_during_synthesis(monkeypatch):
     playback = Playback(Settings.load(TEMPLATE))
     started = threading.Event()

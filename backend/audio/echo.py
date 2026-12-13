@@ -1,4 +1,4 @@
-"""对照声卡实际输出的短时波形，抑制扬声器回录。"""
+"""用声卡输出的波形和频谱抑制麦克风中的扬声器回声。"""
 
 import re
 from collections import deque
@@ -6,6 +6,49 @@ from difflib import SequenceMatcher
 from time import monotonic
 
 import numpy as np
+
+_WINDOW = np.hanning(512).astype("float32")
+_HOPS = 4  # 每帧 32 毫秒，按 8 毫秒搜索播放延迟。
+
+
+def _peaks(spectra: np.ndarray) -> np.ndarray:
+    # 在约 100 Hz 到 6 kHz 内分频段比较谱峰，减小设备频响和音量差异的影响。
+    bands = (np.abs(spectra[:, 3:195]) ** 0.65).reshape(len(spectra), 6, 32)
+    bands -= bands.mean(axis=2, keepdims=True)
+    bands /= np.linalg.norm(bands, axis=2, keepdims=True) + 0.12
+    peaks = bands.reshape(len(bands), -1)
+    return peaks / np.maximum(np.linalg.norm(peaks, axis=1, keepdims=True), 0.01)
+
+
+def _suppress_reverb(ref: np.ndarray, frames: np.ndarray) -> np.ndarray:
+    n = len(_WINDOW)
+    if frames.shape[1] != n or ref.size < frames.size:
+        return frames[-1]
+
+    # 多帧须在相同延迟下相似，且当前帧仍像播报，避免吞掉刚开始的插话。
+    windows = np.lib.stride_tricks.sliding_window_view(ref, n)[:: n // _HOPS]
+    played = np.fft.rfft(windows * _WINDOW)
+    heard = np.fft.rfft(frames * _WINDOW)
+    scores = _peaks(heard) @ _peaks(played).T
+    offset = _HOPS * (len(frames) - 1)
+    count = len(windows) - offset
+    aligned = [row[i * _HOPS : i * _HOPS + count] for i, row in enumerate(scores)]
+    mean = np.mean(aligned, axis=0)
+    best = int(mean.argmax())
+    current = best + offset
+    if mean[best] < 0.40 or scores[-1, current] < 0.28:
+        return frames[-1]
+
+    # 覆盖前 40 毫秒内的反射和一小步对齐误差。只扣除回声能解释的频率分量。
+    echo = np.abs(played[max(0, current - 5) : current + 2]).max(axis=0)
+    mic = heard[-1]
+    level = np.linalg.norm(mic)
+    gain = level / (np.linalg.norm(echo) + 1e-6)
+    # 留出频响波动的余量。残余幅度不及原信号的 15% 时不再送入人声检测。
+    residual = mic * np.maximum(0, 1 - (1.8 * gain * echo + 0.005) / (np.abs(mic) + 1e-6))
+    if np.linalg.norm(residual) < 0.15 * level:
+        return np.zeros_like(frames[-1])
+    return np.fft.irfft(residual) * 2  # 补偿汉宁窗的平均幅度衰减。
 
 
 def resembles_echo(text: str, reply: str) -> bool:
@@ -77,15 +120,19 @@ class EchoFilter:
                 self._gain = float(corr[i] / energy[i])
 
         pos = self._position
-        if pos is None or pos < 0 or pos + n > ref.size:
-            return frame
-        echo = ref[pos : pos + n] * self._gain
-        residual = frame - echo
-        # 双讲时保留近端语音。预测偏差过大时直接保留原帧，防止引入不存在的声音。
-        noise = float(residual @ residual)
-        if noise < 0.18 * float(echo @ echo):
-            return np.zeros_like(frame)
-        return residual if noise < float(frame @ frame) else frame
+        if pos is not None and 0 <= pos <= ref.size - n:
+            echo = ref[pos : pos + n] * self._gain
+            residual = frame - echo
+            # 双讲时保留近端语音。预测偏差过大时直接保留原帧，防止引入不存在的声音。
+            noise = float(residual @ residual)
+            if noise < 0.02 * float(echo @ echo):
+                return np.zeros_like(frame)
+            if noise < float(frame @ frame):
+                frame = residual
+        # 混响和采样时钟偏差会破坏逐点波形匹配，在人声检测前再核对频谱。
+        history = window.reshape(-1, n)
+        history[-1] = frame
+        return _suppress_reverb(ref, history)
 
 
 def resample(samples: np.ndarray, source: int, target: int) -> np.ndarray:
