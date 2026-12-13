@@ -1,4 +1,4 @@
-# 小鹏
+# 小鹏（voice-buddy）
 
 Windows 11 x64 中文桌面助手。Python 3.14 和 FastAPI 负责离线语音、对话状态、模型调用、系统操作和记忆。Electron 负责桌面窗口、系统托盘和开机自启。
 
